@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function role() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      // Le rôle est choisi à l'inscription mais jamais modifiable ensuite par le client
+      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role in ['student','teacher'];
+      allow update: if signedIn() && request.auth.uid == uid && request.resource.data.role == resource.data.role;
+    }
+
+    match /courses/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && role() == 'teacher' && request.resource.data.teacherId == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.teacherId == request.auth.uid;
+    }
+
+    match /sessions/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && role() == 'teacher' && request.resource.data.teacherId == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.teacherId == request.auth.uid;
+
+      match /messages/{msgId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.text.size() <= 500;
+      }
+    }
+
+    match /enrollments/{id} {
+      allow read: if signedIn() && resource.data.studentId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.studentId == request.auth.uid;
+    }
+
+    match /resources/{id} {
+      allow read: if signedIn();
+      allow write: if signedIn() && role() == 'teacher';
+    }
+  }
+}
